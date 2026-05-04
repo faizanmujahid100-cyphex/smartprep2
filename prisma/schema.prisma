@@ -1,0 +1,324 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String
+  name          String
+  role          Role      @default(STUDENT)
+  points        Int       @default(0)
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  questions     Question[]
+  papers        QuestionPaper[]
+  testAttempts  TestAttempt[]
+  payments      Payment[]
+  transactions  Transaction[]
+  notifications Notification[]
+
+  @@map("users")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+model Subject {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  courseCode  String?  @unique
+  description String?
+  createdAt   DateTime @default(now())
+
+  topics Topic[]
+
+  @@map("subjects")
+}
+
+model Topic {
+  id             String   @id @default(cuid())
+  subjectId      String
+  name           String
+  description    String?
+  sequenceNumber Int?
+  createdAt      DateTime @default(now())
+
+  subject   Subject    @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  questions Question[]
+
+  @@unique([subjectId, name])
+  @@map("topics")
+}
+
+model Question {
+  id             String       @id @default(cuid())
+  topicId        String
+  teacherId      String
+  text           String
+  type           QuestionType @default(MCQ)
+  difficulty     Difficulty   @default(MEDIUM)
+  marks          Int
+  correctAnswer  String?
+  source         Source       @default(DATABASE)
+  isApproved     Boolean      @default(false)
+  approvalNotes  String?
+  yearPosted     Int?
+  boardSession   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  topic        Topic              @relation(fields: [topicId], references: [id])
+  teacher      User               @relation(fields: [teacherId], references: [id])
+  options      QuestionOption[]
+  aiValidation AIValidation?
+  paperItems   QuestionPaperItem[]
+  responses    TestResponse[]
+
+  @@map("questions")
+}
+
+enum QuestionType {
+  MCQ
+  SHORT_ANSWER
+  LONG_ANSWER
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum Source {
+  DATABASE
+  AI_GENERATED
+  PAST_PAPER
+}
+
+model QuestionOption {
+  id         String   @id @default(cuid())
+  questionId String
+  optionText String
+  isCorrect  Boolean  @default(false)
+  sequence   Int
+  createdAt  DateTime @default(now())
+
+  question        Question       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  selectedInTests TestResponse[]
+
+  @@unique([questionId, sequence])
+  @@map("question_options")
+}
+
+model AIValidation {
+  id               String           @id @default(cuid())
+  questionId       String           @unique
+  isDuplicate      Boolean
+  similarityScore  Float?
+  confidenceScore  Float?
+  similarQuestions Json?
+  validationStatus ValidationStatus @default(PENDING)
+  feedback         String?
+  validatedAt      DateTime         @default(now())
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("ai_validations")
+}
+
+enum ValidationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FLAGGED
+}
+
+model QuestionPaper {
+  id                   String   @id @default(cuid())
+  title                String
+  createdBy            String
+  totalMarks           Int
+  durationMinutes      Int
+  totalQuestions       Int      @default(0)
+  mixDbPercentage      Int      @default(0)
+  mixAiPercentage      Int      @default(0)
+  mixPastPaperPercentage Int    @default(0)
+  isPublished          Boolean  @default(false)
+  createdAt            DateTime @default(now())
+  expiresAt            DateTime?
+
+  creator      User                @relation(fields: [createdBy], references: [id])
+  items        QuestionPaperItem[]
+  testAttempts TestAttempt[]
+
+  @@map("question_papers")
+}
+
+model QuestionPaperItem {
+  id             String   @id @default(cuid())
+  paperId        String
+  questionId     String
+  sequenceNumber Int
+  marks          Int
+  createdAt      DateTime @default(now())
+
+  paper    QuestionPaper @relation(fields: [paperId], references: [id], onDelete: Cascade)
+  question Question      @relation(fields: [questionId], references: [id])
+
+  @@unique([paperId, sequenceNumber])
+  @@unique([paperId, questionId])
+  @@map("question_paper_items")
+}
+
+model TestAttempt {
+  id               String        @id @default(cuid())
+  paperId          String
+  studentId        String
+  status           AttemptStatus @default(IN_PROGRESS)
+  startedAt        DateTime      @default(now())
+  submittedAt      DateTime?
+  timeSpentSeconds Int?
+  isSubmitted      Boolean       @default(false)
+
+  paper     QuestionPaper  @relation(fields: [paperId], references: [id])
+  student   User           @relation(fields: [studentId], references: [id])
+  responses TestResponse[]
+  result    Result?
+
+  @@map("test_attempts")
+}
+
+enum AttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+}
+
+model TestResponse {
+  id               String   @id @default(cuid())
+  attemptId        String
+  questionId       String
+  selectedOptionId String?
+  selectedText     String?
+  isCorrect        Boolean?
+  timeSpentSeconds Int?
+  createdAt        DateTime @default(now())
+
+  attempt        TestAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question       Question        @relation(fields: [questionId], references: [id])
+  selectedOption QuestionOption? @relation(fields: [selectedOptionId], references: [id])
+
+  @@unique([attemptId, questionId])
+  @@map("test_responses")
+}
+
+model Result {
+  id                 String   @id @default(cuid())
+  attemptId          String   @unique
+  obtainedMarks      Float
+  totalMarks         Int
+  percentage         Float
+  grade              String?
+  questionsAttempted Int?
+  correctAnswers     Int?
+  wrongAnswers       Int?
+  skippedQuestions   Int?
+  accuracy           Float?
+  topicWiseAccuracy  Json?
+  timeAnalysis       Json?
+  gradedAt           DateTime @default(now())
+
+  attempt TestAttempt @relation(fields: [attemptId], references: [id])
+
+  @@map("results")
+}
+
+model Payment {
+  id               String        @id @default(cuid())
+  userId           String
+  amountPkr        Decimal       @db.Decimal(10, 2)
+  pointsPurchased  Int
+  paymentMethod    PaymentMethod @default(JAZZCASH)
+  transactionId    String?       @unique
+  status           PaymentStatus @default(PENDING)
+  errorMessage     String?
+  createdAt        DateTime      @default(now())
+  verifiedAt       DateTime?
+  expiresAt        DateTime?
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("payments")
+}
+
+enum PaymentMethod {
+  JAZZCASH
+  CARD
+  BANK_TRANSFER
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+model Transaction {
+  id            String          @id @default(cuid())
+  userId        String
+  type          TransactionType
+  amountPoints  Int
+  reason        String?
+  referenceType String?
+  referenceId   String?
+  balanceBefore Int
+  balanceAfter  Int
+  createdAt     DateTime        @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("transactions")
+}
+
+enum TransactionType {
+  EARN
+  DEDUCT
+  REFUND
+  TOP_UP
+}
+
+model Notification {
+  id            String           @id @default(cuid())
+  userId        String
+  type          NotificationType
+  title         String
+  message       String
+  referenceType String?
+  referenceId   String?
+  isRead        Boolean          @default(false)
+  readAt        DateTime?
+  createdAt     DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  SYSTEM
+  PAYMENT
+  TEST
+  QUESTION
+  ACHIEVEMENT
+}
